@@ -10,8 +10,7 @@ this update (`update_gems.sh` does that itself). Do not commit or push anything 
 the steps below.
 
 Ruby is managed by **asdf**, and the version is pinned in `.tool-versions` (`ruby X.Y.Z`).
-The desired result matches past history: one branch / PR containing
-`⬆️ upgrade packages` followed by `⬆️ upgrade ruby to X.Y.Z`.
+Use `/opt/homebrew/bin/gh` (not `gh`) for any GitHub CLI call.
 
 ## 1. Preconditions
 
@@ -29,69 +28,42 @@ echo "current=$current latest=$latest"
 ```
 
 Sanity-check that `latest` looks like `X.Y.Z`. If `latest` equals `current`, there is no Ruby
-upgrade: skip to step 4 and just run `./update_gems.sh`.
+upgrade: skip to step 4.
 
 If the upgrade is a **major or minor** bump (e.g. 4.0.x → 4.1.x), confirm with the user
 before continuing; patch bumps proceed without asking.
 
-## 3. Install the new Ruby
+## 3. Update .tool-versions and install
 
 ```bash
-asdf install ruby "$latest"      # no-op if already installed
-ASDF_RUBY_VERSION="$latest" ruby -v
+asdf set ruby "$latest"          # rewrites .tool-versions
+git diff .tool-versions
+asdf install                     # installs the versions listed in .tool-versions
+ruby -v                          # must print $latest
+bundle -v                        # make sure bundler works under the new Ruby
 ```
 
-Do **not** edit `.tool-versions` yet (see step 4 for why).
+If `ruby -v` does not show `$latest`, or `bundle -v` fails, show the output to the user and
+stop.
 
-## 4. Update gems under the new Ruby
-
-Run the script with the new Ruby selected via the env var, so `bundle update` resolves
-gems against it while `.tool-versions` is still untouched:
+## 4. Update gems
 
 ```bash
-ASDF_RUBY_VERSION="$latest" ./update_gems.sh
+./update_gems.sh
 ```
 
-(If there is no Ruby upgrade, just run `./update_gems.sh`.)
+Run it with a long timeout (up to 10 minutes).
 
 The script deletes `Gemfile.lock`, runs `bundle update --all` and `bundle clean`, and if
-anything changed it creates branch `update_packages_<timestamp>`, commits
-`⬆️ upgrade packages`, pushes, creates a PR and opens it in the browser.
-If nothing changed it prints `✅ No changes to commit. Exiting.` and stays on `main`.
+anything changed (including the `.tool-versions` bump from step 3) it creates branch
+`update_packages_<timestamp>`, runs `git add .`, commits `⬆️ upgrade packages`, pushes,
+creates a PR and opens it in the browser. If nothing changed it prints
+`✅ No changes to commit. Exiting.` and stays on `main`.
 
-Run it with a long timeout (up to 10 minutes). If it fails, show the error output to the
-user and stop — do not try to clean up branches or force anything.
+If it fails, show the error output to the user and stop. Don't clean up branches or force
+anything.
 
-## 5. Commit the Ruby version bump (only if Ruby was upgraded)
-
-Update `.tool-versions`:
-
-```bash
-asdf set ruby "$latest"
-git diff .tool-versions
-```
-
-Then:
-
-- **If `update_gems.sh` created a branch** (current branch is `update_packages_*`):
-  ```bash
-  git add .tool-versions
-  git commit -m "⬆️ upgrade ruby to $latest"
-  git push
-  ```
-  The commit goes into the existing PR.
-- **If `update_gems.sh` made no changes** (still on `main`):
-  ```bash
-  git switch -c "update_ruby_$(date +%Y%m%d%H%M%S)"
-  git add .tool-versions
-  git commit -m "⬆️ upgrade ruby to $latest"
-  git push --set-upstream origin "$(git branch --show-current)"
-  gh pr create --title "⬆️ upgrade ruby to $latest" --body "Upgrade Ruby from $current to $latest."
-  ```
-
-Use the commit-message attribution required by the current session, if any.
-
-## 6. Report
+## 5. Report
 
 Tell the user:
 - Ruby: `current` → `latest` (or "already latest").
